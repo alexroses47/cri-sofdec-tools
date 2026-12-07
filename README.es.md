@@ -1,143 +1,183 @@
 # cri-sofdec-tools
 
-Herramientas en Python para **hacer el undub de las cinemáticas de juegos que usan vídeo de CRI
-Middleware** (vídeo Sofdec con audio ADX). Incluye un caso completo como ejemplo: el undub con voces
-japonesas de *Sakura Wars: So Long, My Love* para Wii, hecho a partir del disco japonés de PS2.
+Herramientas en Python para **hacer undubs, subtitular y estudiar las cinemáticas de juegos que usan
+vídeo de CRI Middleware** (vídeo Sofdec con audio ADX). Se crearon y validaron haciendo el undub con
+voces japonesas de *Sakura Wars: So Long, My Love* para Wii, a partir del disco japonés de PS2.
 
-[English version](README.md)
+[English version](README.md) · [Caso completo: Sakura Wars (Wii)](examples/sakura-wars-wii/)
 
-## Por qué las cinemáticas son lo difícil de un undub
+## Por qué importa
 
 El middleware de CRI (Sofdec para vídeo, ADX para audio, AFS y ROFS/CVM para archivos) está en una
-gran parte de los juegos de PS2, GameCube, Wii, Dreamcast y Xbox. Al hacer undubs de esos juegos se
-repiten dos problemas:
+gran parte de los juegos de PS2, GameCube, Wii, Dreamcast y Xbox. Muchos de esos juegos existen en
+varias versiones: japonesa y occidental, ports entre consolas, discos con voces alternativas. Un
+undub devuelve las voces originales a la versión localizada, la que la gente puede jugar y leer, y así
+conserva las interpretaciones originales.
 
-- **Las voces del juego suelen ser fáciles.** Están en archivos contenedores (a menudo `.AFS`) que
-  se pueden cambiar enteros si ambas versiones tienen el mismo número de entradas.
-- **Las voces de las cinemáticas no.** Van mezcladas dentro del archivo de vídeo, y las dos versiones
-  casi nunca coinciden: pueden venir de consolas distintas, estar cifradas, ser MPEG-2 en una y MPEG-1
-  en otra, tener escenas recortadas o durar distinto. Una herramienta general como ffmpeg no sirve
-  para volver a empaquetarlas: los tiempos de Sofdec son irregulares, así que ffmpeg descarta y
-  duplica imágenes, y los juegos esperan la estructura exacta de paquetes de CRI.
+Donde los undubs suelen fallar es en las cinemáticas:
+
+- **Las voces del juego suelen ser fáciles.** Están en archivos contenedores (a menudo `.AFS`) que se
+  pueden cambiar enteros si ambas versiones tienen el mismo número de entradas.
+- **Las voces de las cinemáticas no.** Van mezcladas con la imagen dentro del vídeo, y las dos
+  versiones casi nunca coinciden: pueden venir de consolas distintas, estar cifradas, ser MPEG-2 en
+  una y MPEG-1 en otra, estar montadas distinto o durar distinto.
+- **Las herramientas de vídeo generales las rompen.** Los tiempos de Sofdec son irregulares, así que
+  ffmpeg descarta y duplica imágenes si los sigue. Los juegos esperan la estructura exacta de paquetes
+  de CRI, y el codificador y el empaquetador oficiales de CRI vienen con su SDK de licencia.
 
 Por eso muchos undubs tienen voces japonesas al jugar y cinemáticas en inglés, o cinemáticas
-recodificadas con pérdida de calidad. Estas herramientas buscan la opción limpia para cada vídeo:
+recodificadas con pérdida. Estas herramientas buscan la opción más limpia para cada vídeo:
 
-1. Usar el archivo de la otra versión tal cual cuando es compatible.
-2. Si no, pasar solo el audio al vídeo de destino, sin tocar un byte de la imagen.
-3. Recodificar solo cuando no queda otra.
+1. Usar el archivo de la otra versión sin tocarlo cuando es compatible.
+2. Si no, pasar solo el audio, sin cambiar un byte de la imagen.
+3. Recodificar solo cuando no queda otra, y entonces verificar cada imagen.
+
+## Qué hacen distinto
+
+| Tarea | Forma habitual | Problema | Aquí |
+|---|---|---|---|
+| Sacar archivos de un DVD9 de PS2 con volúmenes CVM | Montar la ISO y usar cvm_tool con cada CVM | Al montarla, la capa 1 no se ve, y las posiciones se buscan a mano | `extract_cvm.py` lee el sistema de archivos de ambas capas |
+| Descifrar los `.SFC` de PS2 (Sakura Wars) | PS2Tools, con ventana, de a un archivo | Pide un `PRIMES.TBL` que no incluye | `sfc_decrypt.py`: por línea de comandos, en lote, genera la tabla y puede leer directo de la ISO |
+| Decidir qué hacer con cada vídeo | Verlos; ffprobe a mano | Lento y fácil equivocarse con más de 100 vídeos | `compare_movies.py` sugiere qué hacer con cada uno y detecta duplicados de relleno |
+| Detectar texto quemado o imágenes distintas | Verlos | Es fácil perderse un cartel de dos segundos | `detect_burned_text.py` da un veredicto por vídeo con PSNR imagen a imagen |
+| Cambiar el audio de un vídeo | Separar y volver a empaquetar con herramientas generales, o recodificar | Rompe los tiempos de Sofdec o pierde calidad | `swap_audio.py` escribe el ADX nuevo en su sitio: mismo tamaño, mismos tiempos y audio idéntico bit a bit si el formato coincide |
+| Meter vídeo nuevo en un Sofdec | El SDK de CRI | No está al alcance de casi nadie | `sfd_mux.py` reconstruye la estructura de CRI, validado con 146 vídeos comerciales |
+| Subtitular una cinemática con undub | Traducir automáticamente el audio original, o usar los tiempos del doblaje | Pierde el guion oficial o los tiempos no cuadran | `subtitles/`: el texto oficial del doblaje, con los tiempos de la voz original |
+| Encontrar dónde están los datos (subtítulos, guiones) | Adivinar | No hay por dónde empezar | `diff_versions.py` lista lo que de verdad difiere entre dos versiones |
 
 ## Las herramientas
 
-Todas son Python 3 puro, sin dependencias. ffmpeg solo hace falta para recodificar audio o vídeo.
-
-| Herramienta | Qué hace | Sirve para |
+| Herramienta | Sirve para… | Alcance |
 |---|---|---|
-| `compare_movies.py` | Empareja los vídeos de dos versiones y sugiere qué hacer con cada uno: `drop-in` (usar tal cual), `swap-audio` (cambiar el audio), `same`, `duplicate` o `no-source`. | cualquier juego con Sofdec |
-| `swap_audio.py` | Conserva el vídeo de un archivo y le pone el audio ADX de otro, en el sitio. Copia el audio bit a bit si el formato coincide; si no, lo recodifica ajustado exactamente. | cualquier juego con Sofdec |
-| `sfd_mux.py` | Reconstruye un `.sfd` con vídeo MPEG-1 y/o audio ADX nuevos, con la misma estructura que el empaquetador de CRI (por ejemplo, para quemar subtítulos). `--test` lo comprueba con tus archivos. | juegos Sofdec con esta estructura de paquetes |
-| `extract_cvm.py` | Copia los volúmenes ROFS de CRI (`*.CVM`) de una imagen de DVD de PS2, incluida la capa 1 de los discos de doble capa, que las herramientas ISO normales no muestran. | juegos de PS2 con volúmenes CVM |
-| `sfc_decrypt.py` | Descifra los vídeos `.SFC` de PS2 de *Sakura Wars: So Long, My Love*. | este juego (no probado con otras claves) |
+| `diff_versions.py` | listar los archivos que difieren entre dos versiones extraídas (idénticos, mismo tamaño con contenido distinto, cambio de tamaño, solo en un lado) | cualquier juego |
+| `compare_movies.py` | emparejar los vídeos de dos versiones y obtener para cada uno `drop-in`, `swap-audio`, `same`, `duplicate` o `no-source` | cualquier juego con Sofdec |
+| `detect_burned_text.py` | encontrar vídeos con texto quemado en una sola versión, o con imagen distinta | cualquier juego (necesita ffmpeg) |
+| `swap_audio.py` | conservar el vídeo de un archivo y ponerle el audio ADX de otro, en su sitio | cualquier juego con Sofdec |
+| `sfd_mux.py` | reconstruir un `.sfd` con vídeo MPEG-1 y/o audio ADX nuevos, con la estructura de CRI | Sofdec con esta estructura (`--test` lo comprueba con los tuyos) |
+| `subtitles/align.py` | sincronizar la transcripción del doblaje con las voces originales (tiempos por palabra de Whisper) | cualquier par de idiomas |
+| `subtitles/burn_subs.py` | quemar esos subtítulos en un Sofdec, conservar intacto su audio y comprobar cada imagen | Sofdec + ffmpeg + whisper.cpp |
+| `extract_cvm.py` | copiar los volúmenes ROFS de CRI (`*.CVM`) de una imagen de DVD de PS2, incluida la capa 1 | juegos de PS2 con volúmenes CVM |
+| `sfc_decrypt.py` | descifrar los vídeos `.SFC` de PS2 de *Sakura Wars: So Long, My Love* | este juego (no probado con otras claves) |
+| `examples/sakura-wars-wii/` | el undub completo de un juego, más `gfrd_dump.py` para su contenedor de subtítulos | este juego |
+
+Solo Python 3, sin paquetes, salvo donde se indica. ffmpeg hace falta para recodificar o comparar
+imágenes. Las herramientas de `subtitles/` necesitan whisper.cpp y Pillow (las instala
+`subtitles/setup.sh`).
 
 **Abrir los CVM.** Usa [cvm_tool](https://github.com/JayFoxRox/cvm_tool):
-`cvm_tool split -p <contraseña> LAYER0.CVM layer0.iso`. Esto genera una ISO normal que cualquier
-herramienta descomprime (`bsdtar -xf layer0.iso`). En macOS, para compilarlo hace falta un `malloc.h`
-de reemplazo con una sola línea: `#include <stdlib.h>`.
+`cvm_tool split -p <contraseña> LAYER0.CVM layer0.iso` genera una ISO normal que cualquier
+herramienta descomprime (`bsdtar -xf layer0.iso`). En macOS se compila con un `malloc.h` de reemplazo
+que tenga una sola línea, `#include <stdlib.h>`:
+`clang++ -O2 -I<carpeta con malloc.h> -D_FILE_OFFSET_BITS=64 -D_fseeki64=fseeko -D_ftelli64=ftello -D__int64=off_t *.cpp -o cvm_tool`.
 
-## Por qué se portaron a Python
+## Casos de uso
 
-El conocimiento ya existía antes de este proyecto: cvm_tool (C++) abría los CVM y PS2Tools (Godot)
-descifraba los vídeos. Pero estaban hechas para otro uso:
+- **Undub dentro de la misma consola** (por ejemplo, la versión estadounidense y la japonesa del mismo
+  juego). Casi todo saldrá `drop-in` o `same`, y algún `swap-audio` donde se editaron logos o textos en
+  la imagen.
+- **Undub entre consolas** (por ejemplo, voces japonesas de un disco de PS2 en una versión de Wii, como
+  en el ejemplo). Primero comprueba si comparten codificación. Espera `swap-audio` donde cambien el
+  códec o el montaje.
+- **Cambiar solo el audio** cuando la imagen de destino debe quedarse: carteles traducidos, los botones
+  de la consola correcta, otro logo.
+- **Subtítulos para cinemáticas con undub** cuando el juego no tiene datos de subtítulos para ellas: el
+  guion oficial del doblaje con los tiempos de las voces originales.
+- **Traducciones de fans** que necesitan vídeo nuevo, como letras de canciones o carteles quemados
+  traducidos: recodificar y reconstruir con `sfd_mux.py`.
+- **Investigar antes de todo eso**: qué archivos cambian entre versiones, dónde está el texto, qué
+  vídeos son de relleno.
 
-- **Trabajan de a un archivo.** PS2Tools es un programa con ventana donde cada vídeo se abre a mano.
-  cvm_tool necesita que cada CVM se copie antes fuera de la imagen del disco, y en un disco de doble
-  capa el segundo no aparece con las herramientas ISO normales. *Sakura Wars* tiene 146 vídeos
-  repartidos en dos capas.
-- **Les faltaban piezas.** PS2Tools pide un `PRIMES.TBL` que no incluye. Resultó ser la lista de
-  1024 números primos de CRI a partir del 16411, así que `sfc_decrypt.py` la genera.
-- **Un undub es una cadena de pasos:** extraer, descifrar, comparar, decidir, cambiar, reconstruir y
-  verificar. Con todos los pasos en un mismo lenguaje que se puede automatizar, el proceso se repite
-  igual cada vez y cada paso comprueba el anterior.
+## Ejemplos
 
-Cada port se comprobó contra un resultado conocido antes de confiar en él:
+Todas las salidas son reales, de *Sakura Wars: So Long, My Love* (destino: Wii; origen: disco 2 de
+PS2).
 
-| Comprobación | Resultado |
-|---|---|
-| `MV2504.SFC` de PS2 descifrado frente a `mv2504.sfd` de Wii | idénticos byte a byte. Ambas versiones comparten la codificación, así que los vídeos de PS2 entran en la Wii sin convertir. |
-| `extract_cvm.py` + cvm_tool frente a los archivos leídos directo de la imagen | 4327 / 4327 archivos idénticos |
-| `sfd_mux.py --test` (desarmar y rearmar) con los 146 vídeos de Wii | 138 idénticos bit a bit, 144 idénticos salvo un tic de reloj de 90 kHz en el DTS, audio idéntico en los 146 |
-| `swap_audio.py` frente a los vídeos del undub terminado | idénticos tanto en el caso de copia directa como en el recodificado |
+```sh
+$ python3 -I diff_versions.py wii/files ps2 > diff.tsv
+summary: content-differs 303, identical 2647, only-in-a 277, only-in-b 443, size-differs 157
+$ grep firstread diff.tsv
+size-differs  disk1/firstread.bin  layer0/firstread.bin  682896  694048  +11152
+```
+
+```sh
+$ python3 -I compare_movies.py wii/files/DISK1/MOVIE ps2-movies
+name    suggestion           pictures_target  pictures_source  video_target   video_source
+mv0002  swap-audio           615              615              mpeg1 640x448  mpeg2 640x448
+mv1001  drop-in              3087             3087             mpeg1 640x448  mpeg1 640x448
+mv3320  duplicate of mv3220  800              600              mpeg1 640x448  mpeg2 640x448
+mv3380  no-source            590              -                mpeg1 640x448  -
+```
+
+```sh
+$ python3 -I detect_burned_text.py wii/files/DISK1/MOVIE ps2-movies mv0000 mv1001 mv2600
+name    verdict          frames  frames_with_text  first  last  psnr_top  psnr_bottom
+mv2600  picture-differs  191     0                 -      -     21.3      27.1
+mv1001  same-picture     3087    0                 -      -     99.0      99.0
+mv0000  text-in-band     3090    35                96     132   81.2      82.9
+```
+
+`mv2600` es un tutorial cuya versión de PS2 muestra el mando de PS2: se conserva el vídeo de Wii y solo
+se cambia el audio. `mv0000` es el opening, donde las dos versiones muestran un cartel distinto durante
+algo más de un segundo.
+
+```sh
+$ python3 -I swap_audio.py wii/mv2601.sfd ps2/mv2601.sfd out/mv2601.sfd
+re-encoded (48000->48000 Hz, atempo x1.073)
+$ python3 -I sfd_mux.py --test wii/mv1001.sfd
+video PES identical: True | within 1 tick of DTS: True | audio PES identical: True
+```
+
+```sh
+$ subtitles/.venv/bin/python subtitles/burn_subs.py --dub wii/mv1001.sfd --movie undub/mv1001.sfd \
+      --out out/mv1001.sfd --work work/mv1001
+OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outside subtitles 40.5 dB
+```
 
 ## Pasos para cualquier undub con Sofdec
 
-1. **Saca los archivos de ambas versiones.** En Wii, con `wit extract`. En PS2 con volúmenes CVM, con
+1. **Extrae ambas versiones.** En Wii, con `wit extract`. En PS2 con volúmenes CVM, con
    `extract_cvm.py`, luego cvm_tool y luego `bsdtar`.
-2. **Descifra** los vídeos si la versión de origen los cifra.
-3. **Busca un vídeo idéntico en las dos versiones.** Si lo hay, comparten codificación y se pueden
-   pasar archivos enteros de una a otra.
-4. **Compara:** `python3 -I compare_movies.py VIDEOS_DESTINO VIDEOS_ORIGEN > comparacion.tsv`
-5. **Revisa lo que un script no ve.** Un vídeo `drop-in` puede mostrar los botones de otra consola o
-   textos que no quieres. Míralos antes de copiarlos.
-6. **Aplica:** copia los `drop-in`, y para los `swap-audio` ejecuta
-   `swap_audio.py DESTINO.sfd ORIGEN.sfd SALIDA.sfd`. En los `no-source` y `duplicate`, deja el de
-   destino.
-7. **Antes de quemar subtítulos, busca si existen como datos.** Lista los archivos que difieren entre
-   versiones. Los subtítulos suelen ser texto que el juego dibuja, y la otra versión a veces conserva
-   los huecos vacíos.
-8. **Reconstruye y verifica** la imagen (`wit copy` + `wit verify` en Wii) y prueba en la consola.
+2. **Mira qué difiere:** `diff_versions.py`.
+3. **Descifra** los vídeos si la versión de origen los cifra.
+4. **Busca un vídeo idéntico en ambas versiones.** Si lo hay, comparten codificación y se pueden pasar
+   archivos enteros.
+5. **Compara** con `compare_movies.py` y revisa las imágenes con `detect_burned_text.py`.
+6. **Revisa a ojo** lo marcado: `picture-differs`, `text-in-band`, `duplicate`.
+7. **Aplica:** copia los `drop-in` y usa `swap_audio.py` para el resto. En `no-source` y `duplicate`,
+   deja la versión de destino.
+8. **Subtítulos:** busca primero si existen como datos de texto (`diff_versions.py` otra vez). Quémalos
+   con `subtitles/` solo donde no los haya.
+9. **Reconstruye y verifica** la imagen (`wit copy` + `wit verify` en Wii) y prueba en la consola.
 
-## Caso real: *Sakura Wars: So Long, My Love* (Wii)
+## Cómo se validaron
 
-La versión de Wii solo trae inglés. La de PS2 traía un segundo disco con las voces japonesas y
-subtítulos en inglés. El undub de Gopicolo ya cambiaba las voces del juego (`VL0.AFS`), pero las
-cinemáticas seguían en inglés.
-
-| Paso | Qué pasó |
+| Comprobación | Resultado |
 |---|---|
-| Disco | DVD9 de PS2 con sus archivos dentro de `LAYER0.CVM` y `LAYER1.CVM`. El índice está cifrado con la contraseña `itinenmotanai`; a `LAYER1.CVM` solo se llega por el sistema de archivos propio de la capa 1. |
-| Vídeos | 146 archivos `.SFC`, cada sector de 2048 bytes cifrado (clave `hantosikurai`). |
-| Codificación compartida | `MV2504` descifrado es idéntico byte a byte al de Wii. |
-| Voces | `VL0.AFS` y `VL1.AFS` de PS2 (mismo número de entradas que en Wii). |
-| `compare_movies.py` | 92 `drop-in`, 14 `same`, 38 `swap-audio`, 1 `duplicate`, 1 `no-source` |
-
-Lo que se aplicó al final:
-
-| Vídeos | Decisión | Por qué |
-|---|---|---|
-| 93 | archivo de PS2 tal cual | misma codificación MPEG-1 y mismo número de imágenes |
-| 38 | vídeo de Wii + audio de PS2 | el vídeo de PS2 es MPEG-2 o está montado distinto |
-| 13 | vídeo de Wii + audio de PS2 | por números eran `drop-in`, pero son tutoriales que muestran el mando de PS2: la revisión humana del paso 5 |
-| 2 | Wii tal cual | `mv3380` no existe en PS2. El `mv3320` de PS2 es una copia de `mv3220`, marcado como `duplicate`, así que no tiene audio japonés propio. |
-
-De los 51 cambios de audio, 39 fueron copias bit a bit. Los otros 12 se recodificaron para durar
-exactamente lo mismo que el vídeo de Wii: se aceleraron como mucho ×1,113 o se rellenaron con
-silencio (41,9 dB de SNR frente al original decodificado).
-
-**Subtítulos.** Quemarlos en la imagen con `sfd_mux.py` estaba listo como plan B. El paso 7 lo hizo
-innecesario:
-
-- De todos los archivos que difieren entre el disco 2 de PS2 y la Wii, el importante es
-  `firstread.bin`, un contenedor de 8 recursos.
-- Su tabla `GSTR` tiene 437 registros de texto. En PS2 traen los subtítulos oficiales en inglés de las
-  escenas con voz japonesa. En Wii están los mismos registros, con posición y colores, pero con el
-  texto vacío.
-- Cambiar ese único archivo (+11 KB) recupera los subtítulos oficiales sin recodificar ningún vídeo.
+| `MV2504.SFC` de PS2 descifrado frente a `mv2504.sfd` de Wii | idénticos byte a byte |
+| `extract_cvm.py` + cvm_tool frente a los archivos leídos directo de la imagen | 4327 / 4327 idénticos |
+| `sfd_mux.py --test` con los 146 vídeos de Wii | 138 idénticos bit a bit, 144 salvo un tic de reloj de 90 kHz en el DTS, audio idéntico en los 146 |
+| `compare_movies.py` frente a las decisiones del undub terminado | misma decisión en 133 de 146. Los otros 13 son los tutoriales, que `detect_burned_text.py` marca como `picture-differs`. |
+| `swap_audio.py`, `subtitles/` y el build de ejemplo frente a los scripts originales | archivos de salida idénticos |
 
 ## Límites
 
-- Probado con un solo juego. `sfd_mux.py` reproduce la estructura de paquetes de los vídeos de este
-  juego; ejecuta `--test` con algunos de los tuyos antes de confiar en él.
-- `sfc_decrypt.py` es específico del cifrado de este juego.
-- `compare_movies.py` compara flujos de datos, no imágenes. No puede saber que dos vídeos con los
-  mismos números muestran cosas distintas.
+- Probado con un solo juego. `sfd_mux.py` reproduce la estructura de paquetes de este juego; ejecuta
+  `--test` con algunos de tus vídeos antes de confiar en él.
+- Los vídeos con subtítulos quemados se midieron imagen a imagen, pero **todavía no se han reproducido
+  en una consola**. Al decodificarlos salen más avisos de DTS que con los originales (26 frente a 3 en
+  `mv1001`).
+- `sfc_decrypt.py` solo conoce la clave de este juego.
+- `compare_movies.py` compara flujos de datos, no imágenes. Para eso están `detect_burned_text.py` y tus
+  ojos.
 - No incluye datos de ningún juego. Necesitas tus propios discos.
 
 ## Créditos
 
-- [PS2Tools](https://github.com/punk7890/PS2Tools) de punk7890: el Sakura 5 PS2 Movie Decrypter, del
-  que se portó `sfc_decrypt.py` (MIT).
-- [cvm_tool](https://github.com/JayFoxRox/cvm_tool) de roxfan y JayFoxRox: el descifrado de ROFS de
-  CRI. No se incluye aquí: úsalo directamente.
+- [PS2Tools](https://github.com/punk7890/PS2Tools) de punk7890: el Sakura 5 PS2 Movie Decrypter, del que
+  se portó `sfc_decrypt.py` (MIT).
+- [cvm_tool](https://github.com/JayFoxRox/cvm_tool) de roxfan y JayFoxRox: el descifrado de ROFS de CRI.
+  No se incluye aquí: úsalo directamente.
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp): el reconocimiento de voz de `subtitles/`.
 - Gopicolo: el undub original de las voces de *Sakura Wars: So Long, My Love* para Wii.
 
 ## Licencia

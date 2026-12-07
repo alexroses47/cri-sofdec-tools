@@ -1,132 +1,170 @@
 # cri-sofdec-tools
 
-Python tools for **undubbing the cutscenes of games that use CRI Middleware movies** (Sofdec video
-with ADX audio), with a complete worked example: the Japanese-voice undub of *Sakura Wars: So Long,
-My Love* for Wii, built from the PS2 Japanese-voice disc.
+Python tools for **undubbing, subtitling and studying the cutscenes of games that use CRI
+Middleware movies** (Sofdec video with ADX audio), built and validated while making the
+Japanese-voice undub of *Sakura Wars: So Long, My Love* for Wii from the PS2 Japanese-voice disc.
 
-[Versión en español](README.es.md)
+[Versión en español](README.es.md) · [Worked example: Sakura Wars (Wii)](examples/sakura-wars-wii/)
 
-## Why cutscenes are the hard part of an undub
+## Why this matters
 
-CRI's middleware (Sofdec for video, ADX for audio, AFS and ROFS/CVM for archives) shipped in a large
-share of PS2, GameCube, Wii, Dreamcast and Xbox games. Two problems keep showing up when undubbing
-them:
+CRI's middleware (Sofdec for video, ADX for audio, AFS and ROFS/CVM for archives) shipped in a
+large share of PS2, GameCube, Wii, Dreamcast and Xbox games. Many of those games exist in several
+versions: Japanese and Western releases, ports between consoles, discs with alternative voices.
+An undub, which puts the original voices back into a localized release, preserves the original
+performances in the version people can actually play and read.
+
+The cutscenes are where undubs usually fail:
 
 - **In-game voices are usually easy.** They sit in archives (often `.AFS`) that can be swapped
   whole when both versions have the same entry count.
-- **Cutscene voices are not.** They are muxed inside the movie files together with the video, and
-  the two versions rarely match. They may come from different platforms, be encrypted, be MPEG-2 in
-  one version and MPEG-1 in the other, have re-cut scenes, or run for different lengths. A general
-  tool such as ffmpeg can't simply remux them: Sofdec timestamps are irregular, so ffmpeg drops and
-  duplicates frames, and the games expect CRI's exact packet layout.
+- **Cutscene voices are not.** They are muxed inside the movie files with the video, and the two
+  versions rarely match. They may come from different platforms, be encrypted, be MPEG-2 in one
+  version and MPEG-1 in the other, be re-cut, or run for different lengths.
+- **General video tools break them.** Sofdec timestamps are irregular, so ffmpeg drops and
+  duplicates frames when it follows them. Games expect CRI's exact packet layout, and CRI's own
+  encoder and muxer come with its licensed SDK.
 
-The result is many undubs with Japanese voices in gameplay and English cutscenes, or with
-cutscenes re-encoded at a quality loss. These tools aim at the clean option for each movie:
+The usual result is undubs with Japanese gameplay and English cutscenes, or cutscenes re-encoded
+at a loss. These tools aim at the cleanest option for each movie:
 
-1. Use the source file as is when it is compatible.
-2. Otherwise move only the audio into the target video, without touching a byte of the video.
-3. Re-encode only when nothing else is possible.
+1. Use the other version's file untouched when it is compatible.
+2. Otherwise move only the audio, without changing a byte of the video.
+3. Re-encode only when there is no other way, and then verify every frame.
+
+## What they do differently
+
+| Task | Usual approach | Problem | Here |
+|---|---|---|---|
+| Get files out of a PS2 DVD9 with CVM volumes | Mount the ISO, then run cvm_tool on each CVM | Layer 1 is invisible when mounted, so offsets are found by hand | `extract_cvm.py` reads both layers' file systems |
+| Decrypt PS2 `.SFC` movies (Sakura Wars) | PS2Tools GUI, one file at a time | Needs a `PRIMES.TBL` it doesn't ship | `sfc_decrypt.py`: command line, batch, generates the table, can read straight from the ISO |
+| Decide what to do with each movie | Watch them; run ffprobe by hand | Slow and easy to get wrong across 100+ movies | `compare_movies.py` suggests an action per movie and flags placeholder duplicates |
+| Spot burned-in text or different pictures | Watch them | Easy to miss a two-second name card | `detect_burned_text.py` gives a per-movie verdict from frame-by-frame PSNR |
+| Replace a movie's audio | Demux and remux with general tools, or re-encode | Breaks Sofdec timing, loses quality | `swap_audio.py` writes the new ADX in place: same size, same timestamps, bit-identical audio when the formats match |
+| Put new video into a Sofdec file | CRI's SDK | Not available to most people | `sfd_mux.py` rebuilds CRI's layout, validated on 146 retail movies |
+| Subtitle an undubbed cutscene | Machine-translate the original audio, or reuse the dub's timings | Loses the official script, or the timing is off | `subtitles/`: official dub text, timed to the original voice |
+| Find where data lives (subtitles, scripts) | Guess | Nothing to go on | `diff_versions.py` lists what really differs between two versions |
 
 ## The tools
 
-All are pure Python 3 with no dependencies. ffmpeg is only needed to re-encode audio or video.
-
-| Tool | What it does | Works for |
+| Tool | Use it to… | Scope |
 |---|---|---|
-| `compare_movies.py` | Pairs the movies of two versions and suggests, per movie, `drop-in`, `swap-audio`, `same`, `duplicate` or `no-source`. | any Sofdec game |
-| `swap_audio.py` | Keeps one movie's video and puts another movie's ADX audio in it, in place. The audio is copied bit for bit when the formats match, otherwise re-encoded to fit exactly. | any Sofdec game |
-| `sfd_mux.py` | Rebuilds a `.sfd` with new MPEG-1 video and/or ADX audio the way CRI's muxer lays it out, e.g. to burn in subtitles. `--test` checks it against your files. | Sofdec games with this packet layout |
-| `extract_cvm.py` | Copies the CRI ROFS volumes (`*.CVM`) out of a PS2 DVD image, including layer 1 of dual-layer dumps, which normal ISO tools don't show. | PS2 games with CVM volumes |
-| `sfc_decrypt.py` | Decrypts the PS2 `.SFC` movies of *Sakura Wars: So Long, My Love*. | this game (other key strings untested) |
+| `diff_versions.py` | list the files that differ between two extracted versions (identical, same size but different content, size change, only on one side) | any game |
+| `compare_movies.py` | pair the movies of two versions and get `drop-in`, `swap-audio`, `same`, `duplicate` or `no-source` for each | any Sofdec game |
+| `detect_burned_text.py` | find movies with burned-in text in only one version, or with a different picture | any game (needs ffmpeg) |
+| `swap_audio.py` | keep one movie's video and put in another movie's ADX audio, in place | any Sofdec game |
+| `sfd_mux.py` | rebuild a `.sfd` with new MPEG-1 video and/or ADX audio, in CRI's layout | Sofdec movies with this layout (`--test` checks yours) |
+| `subtitles/align.py` | time the dub's transcript to the original voices (Whisper word timings) | any language pair |
+| `subtitles/burn_subs.py` | burn those subtitles into a Sofdec movie, keep its audio intact and check every frame | Sofdec + ffmpeg + whisper.cpp |
+| `extract_cvm.py` | copy the CRI ROFS volumes (`*.CVM`) out of a PS2 DVD image, including layer 1 | PS2 games with CVM volumes |
+| `sfc_decrypt.py` | decrypt the PS2 `.SFC` movies of *Sakura Wars: So Long, My Love* | this game (other key strings untested) |
+| `examples/sakura-wars-wii/` | the whole undub of one game, plus `gfrd_dump.py` for its subtitle container | this game |
+
+Python 3 only, no packages, except where noted. ffmpeg is needed to re-encode or compare pictures.
+The `subtitles/` tools need whisper.cpp and Pillow (`subtitles/setup.sh` installs them).
 
 **Opening CVM volumes.** Use [cvm_tool](https://github.com/JayFoxRox/cvm_tool):
-`cvm_tool split -p <password> LAYER0.CVM layer0.iso`. This writes a plain ISO that any tool unpacks
-(`bsdtar -xf layer0.iso`). On macOS cvm_tool needs a stand-in `malloc.h` (one line:
-`#include <stdlib.h>`) to compile.
+`cvm_tool split -p <password> LAYER0.CVM layer0.iso` writes a plain ISO that any tool unpacks
+(`bsdtar -xf layer0.iso`). On macOS it compiles with a stand-in `malloc.h` holding one line,
+`#include <stdlib.h>`:
+`clang++ -O2 -I<folder with malloc.h> -D_FILE_OFFSET_BITS=64 -D_fseeki64=fseeko -D_ftelli64=ftello -D__int64=off_t *.cpp -o cvm_tool`.
 
-## Why these were ported to Python
+## Use cases
 
-The knowledge existed before this project. cvm_tool (C++) opened the CVM volumes, and PS2Tools
-(Godot) decrypted the movies. They were built for different jobs, though:
+- **Same-platform undub** (e.g. a US and a Japanese release of the same console game). Most movies
+  will come out `drop-in` or `same`, and a few `swap-audio` where logos or text were edited into the
+  picture.
+- **Cross-platform undub** (e.g. Japanese voices from a PS2 disc into a Wii release, as in the
+  example). Check for a shared encode first. Expect `swap-audio` wherever the codec or cut differs.
+- **Audio-only replacement** when the target's picture must stay: translated signs, the right
+  platform's button prompts, a different logo.
+- **Subtitles for undubbed cutscenes** when the game has no subtitle data for them: the official dub
+  script timed to the original voices.
+- **Fan translations** that need new video, such as translated burned-in lyrics or signs: re-encode
+  and rebuild with `sfd_mux.py`.
+- **Research before any of that**: which files change between versions, where the text lives, which
+  movies are placeholders.
 
-- **They work one file at a time.** PS2Tools is a GUI app where each movie is opened by hand.
-  cvm_tool needs each CVM copied out of the disc image first, and on a dual-layer disc the second
-  one is invisible to normal ISO tools. *Sakura Wars* has 146 movies spread over two layers.
-- **They needed extra pieces.** PS2Tools asks for a `PRIMES.TBL` file it doesn't ship. That table
-  turned out to be CRI's list of 1024 primes starting at 16411, so `sfc_decrypt.py` generates it.
-- **An undub is a pipeline.** Extract, decrypt, compare, choose, swap, rebuild and verify. Having
-  every step in one scriptable language makes the process repeatable and lets each step check
-  the previous one.
+## Examples
 
-Every port was checked against a known answer before it was trusted:
+All outputs below are real, from *Sakura Wars: So Long, My Love* (target: Wii; source: PS2 disc 2).
 
-| Check | Result |
-|---|---|
-| PS2 `MV2504.SFC` decrypted vs the Wii `mv2504.sfd` | byte-identical. Both versions share the same encode, so PS2 movies can go into the Wii game unconverted. |
-| `extract_cvm.py` + cvm_tool vs the files read straight from the image | 4327 / 4327 files identical |
-| `sfd_mux.py --test` (demux + remux) on the 146 Wii movies | 138 bit-identical, 144 identical within one 90 kHz tick of DTS, audio identical in 146 |
-| `swap_audio.py` vs the movies in the finished undub | identical in both the direct and the re-encoded case |
+```sh
+$ python3 -I diff_versions.py wii/files ps2 > diff.tsv
+summary: content-differs 303, identical 2647, only-in-a 277, only-in-b 443, size-differs 157
+$ grep firstread diff.tsv
+size-differs  disk1/firstread.bin  layer0/firstread.bin  682896  694048  +11152
+```
+
+```sh
+$ python3 -I compare_movies.py wii/files/DISK1/MOVIE ps2-movies
+name    suggestion           pictures_target  pictures_source  video_target   video_source
+mv0002  swap-audio           615              615              mpeg1 640x448  mpeg2 640x448
+mv1001  drop-in              3087             3087             mpeg1 640x448  mpeg1 640x448
+mv3320  duplicate of mv3220  800              600              mpeg1 640x448  mpeg2 640x448
+mv3380  no-source            590              -                mpeg1 640x448  -
+```
+
+```sh
+$ python3 -I detect_burned_text.py wii/files/DISK1/MOVIE ps2-movies mv0000 mv1001 mv2600
+name    verdict          frames  frames_with_text  first  last  psnr_top  psnr_bottom
+mv2600  picture-differs  191     0                 -      -     21.3      27.1
+mv1001  same-picture     3087    0                 -      -     99.0      99.0
+mv0000  text-in-band     3090    35                96     132   81.2      82.9
+```
+
+`mv2600` is a tutorial whose PS2 version shows a PS2 controller, so the Wii video is kept and only
+the audio is swapped. `mv0000` is the opening, where the two versions show a different name card
+for about a second.
+
+```sh
+$ python3 -I swap_audio.py wii/mv2601.sfd ps2/mv2601.sfd out/mv2601.sfd
+re-encoded (48000->48000 Hz, atempo x1.073)
+$ python3 -I sfd_mux.py --test wii/mv1001.sfd
+video PES identical: True | within 1 tick of DTS: True | audio PES identical: True
+```
+
+```sh
+$ subtitles/.venv/bin/python subtitles/burn_subs.py --dub wii/mv1001.sfd --movie undub/mv1001.sfd \
+      --out out/mv1001.sfd --work work/mv1001
+OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outside subtitles 40.5 dB
+```
 
 ## A workflow for any Sofdec undub
 
-1. **Get both versions' files out.** For Wii, use `wit extract`. For PS2 with CVM volumes, use
+1. **Extract both versions.** For Wii, use `wit extract`. For PS2 with CVM volumes, use
    `extract_cvm.py`, then cvm_tool, then `bsdtar`.
-2. **Decrypt** the movies if the source version scrambles them.
-3. **Look for an identical movie in both versions.** If one exists, the two versions share the
-   encode, and whole files can move between them.
-4. **Compare:** `python3 -I compare_movies.py TARGET_MOVIES SOURCE_MOVIES > comparison.tsv`
-5. **Review what a script can't see.** A `drop-in` movie may still show the wrong platform's
-   button prompts, or text you don't want. Watch those before copying.
-6. **Apply:** copy the `drop-in` files, and run `swap_audio.py TARGET.sfd SOURCE.sfd OUT.sfd` for
-   the `swap-audio` ones. Keep the target's version for `no-source` and `duplicate`.
-7. **Look for subtitle data before burning subtitles.** List the files that differ between the
-   versions. Subtitles are often runtime text that the other version keeps with empty slots.
-8. **Rebuild and verify** the image (`wit copy` + `wit verify` on Wii), then test on hardware.
+2. **See what differs:** `diff_versions.py`.
+3. **Decrypt** the movies if the source version scrambles them.
+4. **Look for one identical movie in both versions.** If there is one, they share the encode and
+   whole files can move.
+5. **Compare** with `compare_movies.py`, then check the pictures with `detect_burned_text.py`.
+6. **Review by eye** whatever is flagged: `picture-differs`, `text-in-band`, `duplicate`.
+7. **Apply:** copy the `drop-in` files and run `swap_audio.py` for the rest. Keep the target's
+   version for `no-source` and `duplicate`.
+8. **Subtitles:** look for runtime text data first (`diff_versions.py` again). Burn them in with
+   `subtitles/` only for what has none.
+9. **Rebuild and verify** the image (`wit copy` + `wit verify` on Wii), then test on hardware.
 
-## Worked example: *Sakura Wars: So Long, My Love* (Wii)
+## How they were validated
 
-The Wii release is English-only. The PS2 release shipped a second disc with the Japanese voices
-and English subtitles. Gopicolo's undub had already swapped the in-game voices (`VL0.AFS`); the
-cutscenes were still in English.
-
-| Step | What happened |
+| Check | Result |
 |---|---|
-| Disc | PS2 DVD9 whose files live in `LAYER0.CVM` and `LAYER1.CVM`. The directory is encrypted with the password `itinenmotanai`; `LAYER1.CVM` is only reachable through layer 1's own file system. |
-| Movies | 146 `.SFC` files, each 2048-byte sector scrambled (key string `hantosikurai`). |
-| Shared encode | `MV2504` decrypted is byte-identical to the Wii file. |
-| Voices | `VL0.AFS` and `VL1.AFS` from PS2 (same entry counts as Wii). |
-| `compare_movies.py` | 92 `drop-in`, 14 `same`, 38 `swap-audio`, 1 `duplicate`, 1 `no-source` |
-
-What was finally applied:
-
-| Movies | Decision | Why |
-|---|---|---|
-| 93 | PS2 file as is | same MPEG-1 encode and picture count |
-| 38 | Wii video + PS2 audio | PS2 video is MPEG-2 or cut differently |
-| 13 | Wii video + PS2 audio | `drop-in` by the numbers, but these tutorials show a PS2 controller: the human review of step 5 |
-| 2 | Wii as is | `mv3380` doesn't exist on PS2. PS2 `mv3320` is a copy of `mv3220`, flagged as `duplicate`, so it has no Japanese audio of its own. |
-
-Of the 51 audio swaps, 39 were bit-for-bit copies. The other 12 were re-encoded to fit the Wii
-movie's exact length, slowed by at most ×1.113 or padded with silence (41.9 dB SNR against the
-decoded source).
-
-**Subtitles.** Burning subtitles in with `sfd_mux.py` was ready as a fallback. Step 7 made it
-unnecessary:
-
-- Of all the files that differ between the PS2 disc 2 and Wii, the big one is `firstread.bin`, a
-  container of 8 resources.
-- Its `GSTR` table holds 437 text records. On PS2 they carry the official English subtitles for the
-  Japanese-voiced scenes. On Wii the same records are there, with position and colours, but the
-  text is empty.
-- Replacing that one file (+11 KB) brings the official subtitles back, with no video re-encoded.
+| PS2 `MV2504.SFC` decrypted vs the Wii `mv2504.sfd` | byte-identical |
+| `extract_cvm.py` + cvm_tool vs files read straight from the image | 4327 / 4327 identical |
+| `sfd_mux.py --test` on the 146 Wii movies | 138 bit-identical, 144 within one 90 kHz tick of DTS, audio identical in all 146 |
+| `compare_movies.py` vs the decisions of the finished undub | same decision for 133 / 146. The other 13 are the tutorials, which `detect_burned_text.py` flags as `picture-differs`. |
+| `swap_audio.py`, `subtitles/` and the example build vs the original scripts | identical output files |
 
 ## Limits
 
-- Tested on one game. `sfd_mux.py` reproduces the packet layout of this game's movies; run
-  `--test` on a few of yours before relying on it.
-- `sfc_decrypt.py` is specific to this game's scheme.
-- `compare_movies.py` compares streams, not pictures. It can't tell that two videos with the same
-  numbers show different things.
+- Tested on one game. `sfd_mux.py` reproduces this game's packet layout; run `--test` on some of
+  your movies before relying on it.
+- Movies with burned-in subtitles were measured frame by frame but have **not been played on a
+  console yet**. Their decode gives more DTS warnings than retail files (26 vs 3 in `mv1001`).
+- `sfc_decrypt.py` only knows this game's key.
+- `compare_movies.py` compares streams, not pictures. Use `detect_burned_text.py` and your eyes for
+  that.
 - No game data is included. You need your own discs.
 
 ## Credits
@@ -135,6 +173,7 @@ unnecessary:
   that `sfc_decrypt.py` is ported from (MIT).
 - [cvm_tool](https://github.com/JayFoxRox/cvm_tool) by roxfan and JayFoxRox: CRI ROFS decryption.
   It is not included here: use it directly.
+- [whisper.cpp](https://github.com/ggml-org/whisper.cpp): speech recognition for `subtitles/`.
 - Gopicolo: the original voice undub of *Sakura Wars: So Long, My Love* for Wii.
 
 ## License
