@@ -3,6 +3,9 @@
 Python port of the "Sakura 5 PS2 Movie Decrypter" from PS2Tools by punk7890
 (https://github.com/punk7890/PS2Tools, src/Main.gd, MIT License, (c) 2024 punk7890).
 
+Only tested on this game. Other games built on the same CRI libraries may scramble their movies the
+same way with another key string (--key); finding that string means looking at the game's code.
+
 Differences from the original:
   * No PRIMES.TBL needed. The table that tool asks for is the 1024 consecutive primes starting
     at 16411 (CRI's table), stored as little-endian int16; it is generated here.
