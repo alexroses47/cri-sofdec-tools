@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+.venv/
+.DS_Store
+# game data never goes in this repo
+*.sfd
+*.sfc
+*.SFC
+*.adx
+*.m1v
+*.iso
+*.wbfs
+*.wbf1
+*.cvm
+*.CVM
+*.bin
