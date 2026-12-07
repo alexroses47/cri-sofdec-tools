@@ -6,6 +6,9 @@ voces japonesas de *Sakura Wars: So Long, My Love* para Wii, a partir del disco 
 
 [English version](README.md) · [Caso completo: Sakura Wars (Wii)](examples/sakura-wars-wii/)
 
+[![Sponsor](https://img.shields.io/badge/Sponsor-%E2%9D%A4-db61a2?logo=githubsponsors)](https://github.com/sponsors/alexroses47)
+Si estas herramientas te ahorran tiempo, puedes [apoyar el trabajo](#apoyo).
+
 ## Por qué importa
 
 El middleware de CRI (Sofdec para vídeo, ADX para audio, AFS y ROFS/CVM para archivos) está en una
@@ -44,6 +47,7 @@ recodificadas con pérdida. Estas herramientas buscan la opción más limpia par
 | Meter vídeo nuevo en un Sofdec | El SDK de CRI | No está al alcance de casi nadie | `sfd_mux.py` reconstruye la estructura de CRI, validado con 146 vídeos comerciales |
 | Subtitular una cinemática con undub | Traducir automáticamente el audio original, o usar los tiempos del doblaje | Pierde el guion oficial o los tiempos no cuadran | `subtitles/`: el texto oficial del doblaje, con los tiempos de la voz original |
 | Encontrar dónde están los datos (subtítulos, guiones) | Adivinar | No hay por dónde empezar | `diff_versions.py` lista lo que de verdad difiere entre dos versiones |
+| Los subtítulos están en los datos pero el juego no muestra nada | Quemarlos en todos los vídeos | Recodifica todas las cinemáticas | Comparar los dos ejecutables: en Sakura Wars a la Wii solo le faltaba el método de dibujo, y `patch_dol.py` lo devuelve (120 bytes) |
 
 ## Las herramientas
 
@@ -58,7 +62,7 @@ recodificadas con pérdida. Estas herramientas buscan la opción más limpia par
 | `subtitles/burn_subs.py` | quemar esos subtítulos en un Sofdec, conservar intacto su audio y comprobar cada imagen | Sofdec + ffmpeg + whisper.cpp |
 | `extract_cvm.py` | copiar los volúmenes ROFS de CRI (`*.CVM`) de una imagen de DVD de PS2, incluida la capa 1 | juegos de PS2 con volúmenes CVM |
 | `sfc_decrypt.py` | descifrar los vídeos `.SFC` de PS2 de *Sakura Wars: So Long, My Love* | este juego (no probado con otras claves) |
-| `examples/sakura-wars-wii/` | el undub completo de un juego, más `gfrd_dump.py` para su contenedor de subtítulos | este juego |
+| `examples/sakura-wars-wii/` | el undub completo de un juego, más `gfrd_dump.py` para su contenedor de subtítulos y `patch_dol.py`, que hace que la Wii dibuje los subtítulos de las cinemáticas | este juego |
 
 Solo Python 3, sin paquetes, salvo donde se indica. ffmpeg hace falta para recodificar o comparar
 imágenes. Las herramientas de `subtitles/` necesitan whisper.cpp y Pillow (las instala
@@ -145,8 +149,9 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 6. **Revisa a ojo** lo marcado: `picture-differs`, `text-in-band`, `duplicate`.
 7. **Aplica:** copia los `drop-in` y usa `swap_audio.py` para el resto. En `no-source` y `duplicate`,
    deja la versión de destino.
-8. **Subtítulos:** busca primero si existen como datos de texto (`diff_versions.py` otra vez). Quémalos
-   con `subtitles/` solo donde no los haya.
+8. **Subtítulos:** busca primero si existen como datos de texto (`diff_versions.py` otra vez). Si los
+   datos están pero no sale nada en pantalla, compara los ejecutables: puede que solo una versión haya
+   perdido el código que los dibuja (ver el ejemplo). Quémalos con `subtitles/` solo donde no los haya.
 9. **Reconstruye y verifica** la imagen (`wit copy` + `wit verify` en Wii) y prueba en la consola.
 
 ## Cómo se validaron
@@ -158,6 +163,7 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 | `sfd_mux.py --test` con los 146 vídeos de Wii | 138 idénticos bit a bit, 144 salvo un tic de reloj de 90 kHz en el DTS, audio idéntico en los 146 |
 | `compare_movies.py` frente a las decisiones del undub terminado | misma decisión en 133 de 146. Los otros 13 son los tutoriales, que `detect_burned_text.py` marca como `picture-differs`. |
 | `swap_audio.py`, `subtitles/` y el build de ejemplo frente a los scripts originales | archivos de salida idénticos |
+| El undub terminado de Sakura Wars en una Wii real | arranca; funcionan las voces, las cinemáticas y los subtítulos oficiales en ellas |
 
 ## Límites
 
@@ -178,12 +184,15 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 - [cvm_tool](https://github.com/JayFoxRox/cvm_tool) de roxfan y JayFoxRox: el descifrado de ROFS de CRI.
   No se incluye aquí: úsalo directamente.
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp): el reconocimiento de voz de `subtitles/`.
+- [Capstone](https://www.capstone-engine.org/): el desensamblador con el que se compararon los ejecutables de PS2 y Wii.
 - Gopicolo: el undub original de las voces de *Sakura Wars: So Long, My Love* para Wii.
 
 ## Apoyo
 
-Si estas herramientas te sirvieron, puedes apoyar el trabajo futuro con
-[GitHub Sponsors](https://github.com/sponsors/alexroses47).
+Estas herramientas llevaron muchas horas de ingeniería inversa y de pruebas en consola real. Si te
+sirvieron, puedes apoyar el trabajo futuro (más juegos, más formatos) con
+[GitHub Sponsors](https://github.com/sponsors/alexroses47) o con el botón **Sponsor** de arriba de esta
+página. Compartir el repositorio o mencionarlo en tu undub también ayuda.
 
 ## Licencia
 

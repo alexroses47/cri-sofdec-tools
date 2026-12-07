@@ -3,10 +3,11 @@
 The Wii release (SAKENS) is English-only. The PS2 release shipped a second disc with the Japanese
 voices and English subtitles. Gopicolo's undub had already swapped the in-game voices
 (`VL0.AFS`), but the cutscenes were still in English. This folder shows how the tools in this
-repository took the rest of the way, and contains the two game-specific scripts:
+repository took the rest of the way, and contains the game-specific scripts:
 
 - `build_undub.py` applies the whole undub to an extracted copy of the Wii game.
 - `gfrd_dump.py` inspects `firstread.bin`, the container where the subtitles were found.
+- `patch_dol.py` makes the Wii game draw those subtitles in the cutscenes (see below).
 
 You need your own copies of both games: the Wii disc, and the PS2 "Disc 2 (Japanese Voice Over)".
 
@@ -19,11 +20,12 @@ You need your own copies of both games: the Wii disc, and the PS2 "Disc 2 (Japan
 | What to do with each of the 146 movies? | 92 `drop-in`, 14 `same`, 38 `swap-audio`, 1 `duplicate` (`mv3320`), 1 `no-source` (`mv3380`) | `compare_movies.py` |
 | Anything the numbers don't show? | 13 `drop-in` tutorials (`mv26xx`) show a PS2 controller: `picture-differs`. They keep the Wii video and get the Japanese audio. | `detect_burned_text.py` |
 | Where are the subtitles? | `firstread.bin`, entry `GSTR`: 437 text records. On PS2 they hold the English subtitles; on Wii the same records have empty text. Only `GSTR` and its index `MGRT` differ. | `diff_versions.py`, `gfrd_dump.py` |
+| Why doesn't the Wii show them with the PS2 file? | Tested on a Wii: the game ran fine but the cutscenes had no text. The Wii executable still reads, times and builds each subtitle. Only the draw method of that object was emptied (a bare `blr`). The PS2 executable still has it, so it was rebuilt from the Wii's own drawing functions. | capstone (disassembler), `patch_dol.py` |
 
 The result: 93 movies taken from PS2 as they are, and 51 with Wii video plus Japanese audio (39
 bit-for-bit copies, 12 re-encoded to fit, at most ×1.113 faster or padded with silence). Two keep
-the Wii version. Both voice archives come from PS2, and the official subtitles come back by
-replacing one 680 KB file. No video was re-encoded.
+the Wii version. Both voice archives come from PS2. The official subtitles come back by
+replacing one 680 KB file and changing 120 bytes of `main.dol`. No video was re-encoded.
 
 ## Steps
 
@@ -46,9 +48,9 @@ done
 python3 -I $R/diff_versions.py wii/files ps2 > diff.tsv
 python3 -I gfrd_dump.py diff wii/files/DISK1/firstread.bin ps2/LAYER0/FIRSTREAD.BIN
 
-# 4. apply the undub (voices, 146 movies, subtitles) and write work/manifest.tsv
+# 4. apply the undub (voices, 146 movies, subtitles + main.dol patch) and write work/manifest.tsv
 python3 -I build_undub.py --wii wii --ps2 ps2 --work work
-#   --no-subtitles leaves firstread.bin alone
+#   --no-subtitles leaves firstread.bin and main.dol alone
 
 # 5. rebuild and verify (split for FAT32 drives, USB Loader GX layout)
 mkdir -p "wbfs/Sakura Wars So Long My Love Undub [SAKENS]"
@@ -58,6 +60,28 @@ wit verify "wbfs/Sakura Wars So Long My Love Undub [SAKENS]/SAKENS.wbfs"
 
 The build was checked end to end: starting from a fresh extraction, `build_undub.py` reproduces
 every file of the hand-made undub byte for byte.
+
+## How the missing draw method was found
+
+This is the general lesson for undubs: **if the text data is there but nothing shows, compare the
+executables, not just the data.**
+
+1. The PS2 and Wii executables carry the same module, recognizable by its strings (`Movie Full`,
+   `VibStream`, `movieId`, `Frame`, `Text`). The code that uses those strings is the same in both.
+2. That module's object has the same vtable layout on both consoles. On PS2, slot 7 points to a
+   routine that draws the text object over the movie. On Wii, it points to a bare `blr`.
+3. The PS2 routine calls four functions. Their Wii counterparts were found by pairing the
+   functions around them by call count (for example 33 and 32 callers, 16 and 13), and by a Wii
+   draw site that already uses the same sequence (`0x8006afc8`).
+4. The routine is written into zero padding of the `.init` section, and the vtable slot is pointed
+   at it. `patch_dol.py` checks every byte it relies on before changing anything.
+
+`patch_dol.py` only accepts the original SAKENS `main.dol` (SHA-1 `bcac2ab2…`) and produces
+`7001edcd…`. To use it on its own:
+
+```sh
+python3 -I patch_dol.py wii/sys/main.dol main.patched.dol && mv main.patched.dol wii/sys/main.dol
+```
 
 ## If some scene needs burned-in subtitles
 
@@ -76,10 +100,10 @@ transcription. Then copy the result over the movie and rebuild.
 
 ## Status
 
+- **Tested on a real Wii:** the game boots with the PS2 `firstread.bin` and the patched `main.dol`,
+  and the cutscenes show the official English subtitles over the Japanese voices.
 - **Tested:** the build reproduces the hand-made undub byte for byte, and every image passed
   `wit verify`.
-- **Not yet tested on a Wii:** whether the game draws the ported `GSTR` subtitles and boots with the
-  larger `firstread.bin`.
 
 ---
 
@@ -91,7 +115,15 @@ Este ejemplo aplica el undub completo de *Sakura Wars: So Long, My Love* para Wi
 - **Cinemáticas:** 146 vídeos. 93 van tal cual de PS2, 51 usan el vídeo de Wii con el audio japonés y
   2 se quedan como en Wii.
 - **Subtítulos oficiales:** salen de `firstread.bin` de PS2, cuyos 437 textos están vacíos en Wii.
+- **`main.dol`:** el juego de Wii lee esos subtítulos pero no los dibuja, porque su método de dibujo
+  quedó vacío. `patch_dol.py` lo reconstruye con las funciones de la propia Wii (120 bytes).
 
 Los pasos de arriba son los mismos. `build_undub.py` guarda cada archivo original de Wii en
 `work/wii-original/` antes de cambiarlo. Desde una extracción limpia reproduce el undub hecho a mano
-byte a byte. Falta probar en una Wii real que el juego muestre esos subtítulos.
+byte a byte. **Probado en una Wii real:** las cinemáticas muestran los subtítulos.
+
+---
+
+If this helped you, you can support the work through
+[GitHub Sponsors](https://github.com/sponsors/alexroses47). / Si te sirvió, puedes apoyar el trabajo
+en [GitHub Sponsors](https://github.com/sponsors/alexroses47).

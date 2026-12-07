@@ -20,7 +20,10 @@ What it changes (all under files/DISK1/)
              copy of MV3220, so there is no Japanese audio for it)
   firstread.bin            <- PS2 FIRSTREAD.BIN: its GSTR table holds the official English subtitles
                               for the Japanese-voiced scenes; the Wii file has the same 437 slots
-                              with empty text. Skip with --no-subtitles.
+                              with empty text.
+  sys/main.dol             <- patch_dol.py: the Wii game reads those subtitles but its draw method
+                              is empty; the patch writes it back. Both are skipped with
+                              --no-subtitles.
 
 Usage: python3 -I build_undub.py --wii DIR --ps2 DIR --work DIR [--no-subtitles]
 """
@@ -33,9 +36,11 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(os.path.dirname(HERE)))  # the repository root
+sys.path.insert(0, HERE)
 import sfc_decrypt  # noqa: E402
 import sfd_mux  # noqa: E402
 import swap_audio  # noqa: E402
+import patch_dol  # noqa: E402  (this folder)
 
 KEEP_WII = {
     "mv3380": "not on the PS2 disc",
@@ -196,6 +201,16 @@ def main():
         h = tree.put(rel, lambda t: shutil.copyfile(need(ps2, "FIRSTREAD.BIN"), t))
         rows.append((rel, "ps2", "official subtitles (GSTR)", h))
         print("firstread.bin <- PS2 FIRSTREAD.BIN (subtitles)")
+
+        rel = os.path.join("sys", "main.dol")
+        data = open(tree.original(rel), "rb").read()
+        try:
+            new = patch_dol.patch(data)
+        except ValueError as e:
+            sys.exit(f"main.dol: {e}; nothing changed there. Use --no-subtitles to skip it.")
+        h = tree.put(rel, lambda t: open(t, "wb").write(new))
+        rows.append((rel, "patch", "draws the cutscene subtitles (patch_dol.py)", h))
+        print("main.dol <- patched to draw the cutscene subtitles")
 
     man = os.path.join(a.work, "manifest.tsv")
     with open(man, "w") as f:
