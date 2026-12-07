@@ -40,7 +40,7 @@ recodificadas con pérdida. Estas herramientas buscan la opción más limpia par
 | Tarea | Forma habitual | Problema | Aquí |
 |---|---|---|---|
 | Sacar archivos de un DVD9 de PS2 con volúmenes CVM | Montar la ISO y usar cvm_tool con cada CVM | Al montarla, la capa 1 no se ve, y las posiciones se buscan a mano | `extract_cvm.py` lee el sistema de archivos de ambas capas |
-| Descifrar los `.SFC` de PS2 (Sakura Wars) | PS2Tools, con ventana, de a un archivo | Pide un `PRIMES.TBL` que no incluye | `sfc_decrypt.py`: por línea de comandos, en lote, genera la tabla y puede leer directo de la ISO |
+| Descifrar los `.SFC` cifrados de PS2 | PS2Tools, con ventana, de a un archivo, un solo juego | Pide un `PRIMES.TBL` que no incluye y la contraseña va fija | `sfc_decrypt.py`: por línea de comandos, en lote, genera la tabla, lee directo de la ISO, acepta cualquier `--password` y puede encontrarla en el ejecutable del juego (`--find-password`) |
 | Decidir qué hacer con cada vídeo | Verlos; ffprobe a mano | Lento y fácil equivocarse con más de 100 vídeos | `compare_movies.py` sugiere qué hacer con cada uno y detecta duplicados de relleno |
 | Detectar texto quemado o imágenes distintas | Verlos | Es fácil perderse un cartel de dos segundos | `detect_burned_text.py` da un veredicto por vídeo con PSNR imagen a imagen |
 | Cambiar el audio de un vídeo | Separar y volver a empaquetar con herramientas generales, o recodificar | Rompe los tiempos de Sofdec o pierde calidad | `swap_audio.py` escribe el ADX nuevo en su sitio: mismo tamaño, mismos tiempos y audio idéntico bit a bit si el formato coincide |
@@ -61,14 +61,21 @@ recodificadas con pérdida. Estas herramientas buscan la opción más limpia par
 | `subtitles/align.py` | sincronizar la transcripción del doblaje con las voces originales (tiempos por palabra de Whisper) | cualquier par de idiomas |
 | `subtitles/burn_subs.py` | quemar esos subtítulos en un Sofdec, conservar intacto su audio y comprobar cada imagen | Sofdec + ffmpeg + whisper.cpp |
 | `extract_cvm.py` | copiar los volúmenes ROFS de CRI (`*.CVM`) de una imagen de DVD de PS2, incluida la capa 1 | juegos de PS2 con volúmenes CVM |
-| `sfc_decrypt.py` | descifrar los vídeos `.SFC` de PS2 de *Sakura Wars: So Long, My Love* | este juego (no probado con otras claves) |
+| `sfc_decrypt.py` | descifrar vídeos `.SFC` cifrados por sectores; `--find-password` prueba cada texto del ejecutable del juego | el esquema de CRI; una contraseña confirmada por ahora (`--list-passwords`) |
 | `examples/sakura-wars-wii/` | el undub completo de un juego, más `gfrd_dump.py` para su contenedor de subtítulos y `patch_dol.py`, que hace que la Wii dibuje los subtítulos de las cinemáticas | este juego |
 
 Solo Python 3, sin paquetes, salvo donde se indica. ffmpeg hace falta para recodificar o comparar
 imágenes. Las herramientas de `subtitles/` necesitan whisper.cpp y Pillow (las instala
 `subtitles/setup.sh`).
 
-**Abrir los CVM.** Usa [cvm_tool](https://github.com/JayFoxRox/cvm_tool):
+**Abrir los CVM.** Usa [cvm_tool](https://github.com/JayFoxRox/cvm_tool). No se incluye, ni tampoco
+el port a Python que se hizo para este proyecto: el README de cvm_tool dice que el código de roxfan no
+tiene licencia («asumir todos los derechos reservados»), así que un port derivado de él no se puede
+publicar, y menos con licencia MIT. Nada de este repositorio deriva de cvm_tool. `extract_cvm.py` solo
+lee los directorios ISO 9660 estándar del DVD para copiar los `.CVM`, y no descifra nada. La contraseña
+del CVM también es un texto plano. En Sakura Wars, `itinenmotanai` está junto a `cdrom0:\MODULE\` en
+el ejecutable.
+
 `cvm_tool split -p <contraseña> LAYER0.CVM layer0.iso` genera una ISO normal que cualquier
 herramienta descomprime (`bsdtar -xf layer0.iso`). En macOS se compila con un `malloc.h` de reemplazo
 que tenga una sola línea, `#include <stdlib.h>`:
@@ -125,6 +132,13 @@ se cambia el audio. `mv0000` es el opening, donde las dos versiones muestran un 
 algo más de un segundo.
 
 ```sh
+$ python3 -I sfc_decrypt.py MV2504.SFC --find-password SLUS_219.30
+hantosikurai	confirmed on 4 sectors
+3953 strings tried, 1 match
+$ python3 -I sfc_decrypt.py MV2504.SFC mv2504.sfd --password hantosikurai
+```
+
+```sh
 $ python3 -I swap_audio.py wii/mv2601.sfd ps2/mv2601.sfd out/mv2601.sfd
 re-encoded (48000->48000 Hz, atempo x1.073)
 $ python3 -I sfd_mux.py --test wii/mv1001.sfd
@@ -161,9 +175,22 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 | `MV2504.SFC` de PS2 descifrado frente a `mv2504.sfd` de Wii | idénticos byte a byte |
 | `extract_cvm.py` + cvm_tool frente a los archivos leídos directo de la imagen | 4327 / 4327 idénticos |
 | `sfd_mux.py --test` con los 146 vídeos de Wii | 138 idénticos bit a bit, 144 salvo un tic de reloj de 90 kHz en el DTS, audio idéntico en los 146 |
-| `compare_movies.py` frente a las decisiones del undub terminado | misma decisión en 133 de 146. Los otros 13 son los tutoriales, que `detect_burned_text.py` marca como `picture-differs`. |
+| `compare_movies.py` frente a las decisiones del undub terminado | misma decisión en 133 de 146. Las 13 diferencias tienen una sola causa, explicada abajo. |
 | `swap_audio.py`, `subtitles/` y el build de ejemplo frente a los scripts originales | archivos de salida idénticos |
 | El undub terminado de Sakura Wars en una Wii real | arranca; funcionan las voces, las cinemáticas y los subtítulos oficiales en ellas |
+
+### Los 13 vídeos en que `compare_movies.py` y el undub no coinciden
+
+Los 13 son tutoriales: mv2600, mv2602, mv2603, mv2605, mv2608, mv2611, mv2613, mv2614, mv2615, mv2616, mv2619, mv2620, mv2622. En cada uno, las dos consolas tienen la misma codificación MPEG-1 y
+el mismo número de imágenes, así que `compare_movies.py` dice `drop-in`. Pero la imagen de PS2 muestra
+el mando de PS2 y sus botones, así que el undub conservó el vídeo de Wii y solo puso el audio japonés.
+Es un punto ciego sistemático, no casualidad: el script compara flujos, no píxeles.
+`detect_burned_text.py` marca los 13 como `picture-differs` (PSNR medio por debajo de 30 dB; imágenes
+idénticas dan 99). Los otros 10 tutoriales tienen distinto número de imágenes, y para ellos el script
+ya sugiere `swap-audio`.
+
+**Regla para otros juegos:** pasa `detect_burned_text.py` por cada `drop-in` antes de copiarlo. Así se
+habría detectado cada discrepancia de este juego.
 
 ## Límites
 
@@ -172,7 +199,8 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 - Los vídeos con subtítulos quemados se midieron imagen a imagen, pero **todavía no se han reproducido
   en una consola**. Al decodificarlos salen más avisos de DTS que con los originales (26 frente a 3 en
   `mv1001`).
-- `sfc_decrypt.py` solo conoce la clave de este juego.
+- `sfc_decrypt.py` tiene una contraseña confirmada. `--find-password` debería servir para otros juegos que
+  usen el mismo esquema, pero aún no se ha probado con ninguno. Envía las contraseñas que confirmes.
 - `compare_movies.py` compara flujos de datos, no imágenes. Para eso están `detect_burned_text.py` y tus
   ojos.
 - No incluye datos de ningún juego. Necesitas tus propios discos.

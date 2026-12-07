@@ -1,10 +1,15 @@
-"""Decrypt the .SFC movies of Sakura Wars: So Long, My Love (PS2) into plain Sofdec .sfd files.
+"""Decrypt sector-scrambled CRI Sofdec movies (.SFC on PS2) into plain .sfd files.
 
 Python port of the "Sakura 5 PS2 Movie Decrypter" from PS2Tools by punk7890
 (https://github.com/punk7890/PS2Tools, src/Main.gd, MIT License, (c) 2024 punk7890).
 
-Only tested on this game. Other games built on the same CRI libraries may scramble their movies the
-same way with another key string (--key); finding that string means looking at the game's code.
+The scheme is CRI's: the key comes from a plain-text password hashed through CRI's prime table.
+Only one game is confirmed so far (see --list-passwords). For another game, you need its password:
+  * --find-password EXE tries every text string in the game's executable (on PS2 the SLUS_/SLPM_
+    file) against the first sectors of one movie, and prints the strings that decrypt it.
+    On Sakura Wars it finds "hantosikurai" among the 3953 strings of SLUS_219.30 in 0.1 s.
+  * Every decryption is checked: if the result is not a Sofdec stream, nothing is kept.
+If you confirm a password for another game, please add it to PASSWORDS (pull requests welcome).
 
 Differences from the original:
   * No PRIMES.TBL needed. The table that tool asks for is the 1024 consecutive primes starting
@@ -20,16 +25,25 @@ key1..3 come from the key string ("hantosikurai" for this game) hashed through t
 starting from table[256], table[512] and table[768].
 
 Usage:
-  python3 -I sfc_decrypt.py <in.sfc> <out.sfd>
-  python3 -I sfc_decrypt.py <disc.iso> <out.sfd> --offset BYTES --size BYTES
-  python3 -I sfc_decrypt.py ... --key STRING         (default: hantosikurai)
+  python3 -I sfc_decrypt.py <in.sfc> <out.sfd> [--password STRING | --game NAME]
+  python3 -I sfc_decrypt.py <disc.iso> <out.sfd> --offset BYTES --size BYTES ...
+  python3 -I sfc_decrypt.py <in.sfc> --find-password <executable>
+  python3 -I sfc_decrypt.py --list-passwords
+The default password is Sakura Wars' one. --key is an old name for --password.
 """
 import argparse
 import os
+import re
 import struct
+import sys
 
 SECTOR = 0x800
-DEFAULT_KEY = "hantosikurai"
+# Confirmed passwords: game id -> (title, password). Only add entries checked on real files.
+PASSWORDS = {
+    "sakura5": ("Sakura Wars: So Long, My Love (PS2, USA, SLUS-21930, disc 2 Japanese voice)",
+                "hantosikurai"),
+}
+DEFAULT_KEY = PASSWORDS["sakura5"][1]
 
 
 def prime_table(first=16411, count=1024):
@@ -60,6 +74,36 @@ def key_tables(text):
         xs.append(x)
         x = (k2 * x + k3) & 0xFFFF
     return xs[:32], xs[32:]
+
+
+def looks_decrypted(data, sectors=4):
+    """True when the first sectors start with an MPEG pack header, as every Sofdec sector does."""
+    n = min(sectors, len(data) // SECTOR)
+    return n > 0 and all(data[i * SECTOR:i * SECTOR + 4] == b"\x00\x00\x01\xba" for i in range(n))
+
+
+def candidate_strings(blob, shortest=4, longest=32):
+    """Printable ASCII runs that could be a password: letters, digits and _ only."""
+    seen = set()
+    for m in re.finditer(rb"[A-Za-z0-9_]{%d,%d}" % (shortest, longest), blob):
+        t = m.group().decode("ascii")
+        if t not in seen:
+            seen.add(t)
+            yield t
+
+
+def find_passwords(sector0, candidates):
+    """Passwords that turn the first scrambled sector into a pack header (00 00 01 BA).
+
+    Only the first two words are checked, so each candidate costs a few table lookups. After step 1
+    they are W[0] ^ W[32] ^ K[0] and W[1] ^ W[33] ^ K[1]; if that is not yet a header, step 2 also
+    XORs them with U[0] ^ U[16] and U[0] ^ U[17]. Matches are then confirmed on whole sectors."""
+    w = struct.unpack_from("<34H", sector0)
+    want0, want1 = w[0] ^ w[32], w[1] ^ w[33] ^ 0xBA01
+    for t in candidates:
+        k, u = key_tables(t)
+        if (k[0], k[1]) == (want0, want1) or (k[0] ^ u[0] ^ u[16], k[1] ^ u[0] ^ u[17]) == (want0, want1):
+            yield t
 
 
 class Decryptor:
@@ -94,14 +138,45 @@ class Decryptor:
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Decrypt Sakura Wars: So Long, My Love (PS2) .SFC movies to .sfd")
-    ap.add_argument("input")
-    ap.add_argument("output")
+    ap = argparse.ArgumentParser(description="Decrypt sector-scrambled CRI Sofdec movies (.SFC) to .sfd")
+    ap.add_argument("input", nargs="?")
+    ap.add_argument("output", nargs="?")
     ap.add_argument("--offset", type=int, default=0, help="byte offset of the movie inside INPUT")
     ap.add_argument("--size", type=int, help="movie size in bytes (default: rest of INPUT)")
-    ap.add_argument("--key", default=DEFAULT_KEY, help="key string (default: %(default)s)")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--password", "--key", dest="password", help=f"password string (default: {DEFAULT_KEY})")
+    g.add_argument("--game", choices=sorted(PASSWORDS), help="use a confirmed password")
+    ap.add_argument("--find-password", metavar="EXECUTABLE",
+                    help="try every string of the game's executable on INPUT and print the ones that work")
+    ap.add_argument("--list-passwords", action="store_true")
     a = ap.parse_args()
-    Decryptor(a.key).file(a.input, a.output, a.offset, a.size)
+
+    if a.list_passwords:
+        for gid, (title, pw) in sorted(PASSWORDS.items()):
+            print(f"{gid}\t{pw}\t{title}")
+        return
+    if not a.input:
+        ap.error("INPUT is required")
+    with open(a.input, "rb") as f:
+        f.seek(a.offset)
+        head = f.read(4 * SECTOR)
+    if looks_decrypted(head):
+        sys.exit("INPUT is already a plain Sofdec stream: nothing to decrypt")
+    if a.find_password:
+        cands = list(candidate_strings(open(a.find_password, "rb").read()))
+        found = list(find_passwords(head, cands))
+        for t in found:
+            ok = looks_decrypted(b"".join(Decryptor(t).sector(head[i:i + SECTOR]) for i in range(0, len(head), SECTOR)))
+            print(f"{t}\t{'confirmed on 4 sectors' if ok else 'first sector only'}")
+        print(f"{len(cands)} strings tried, {len(found)} match", file=sys.stderr)
+        sys.exit(0 if found else 1)
+    if not a.output:
+        ap.error("OUTPUT is required")
+    pw = PASSWORDS[a.game][1] if a.game else (a.password or DEFAULT_KEY)
+    d = Decryptor(pw)
+    if not looks_decrypted(b"".join(d.sector(head[i:i + SECTOR]) for i in range(0, len(head), SECTOR))):
+        sys.exit(f"password {pw!r} does not decrypt this file (try --find-password with the game's executable)")
+    d.file(a.input, a.output, a.offset, a.size)
 
 
 if __name__ == "__main__":

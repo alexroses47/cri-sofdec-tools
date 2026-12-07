@@ -17,6 +17,12 @@ whether video and audio are already identical, and a suggestion:
   duplicate   the SOURCE video is identical to another SOURCE movie and does not match its own
               TARGET picture count (e.g. a placeholder copy): its audio belongs to the other scene
 
+The suggestion only looks at the streams (codec, size, picture count, hashes), never at the
+pictures. A drop-in can therefore show something the TARGET must not: on Sakura Wars, 13 of the 23
+tutorials (mv26xx) had the same encode and picture count on both consoles but the PS2 picture shows a
+PS2 pad, so the final undub kept the Wii video and swapped the audio. That was the only kind of
+disagreement (133 of 146 matched). Run detect_burned_text.py on every drop-in before trusting it.
+
 Usage: python3 -I compare_movies.py TARGET_DIR SOURCE_DIR > comparison.tsv
 """
 import hashlib
