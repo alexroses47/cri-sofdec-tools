@@ -7,12 +7,18 @@ text colour (d8d8d8ff) and the box colour (181818b3), and the text starts 20 byt
 colour. On the PS2 Japanese-voice disc the records hold the English subtitles; on Wii the same
 records are there with empty text.
 
+Only GSTR may be taken from PS2. Entry MGRT also differs between the two versions, but the Wii engine
+needs its own: with the PS2 MGRT, the first in-game dialogue after mv1000 shows no portrait
+("(MFCR)/Not Face File" in the game's log) and the game freezes. Use "splice" to move one entry.
+
 Only the parts needed for that are understood: the timing data around the records is not decoded.
 
 Usage:
   python3 -I gfrd_dump.py list FILE            entries: tag, offset, size
   python3 -I gfrd_dump.py diff FILE_A FILE_B   which entries differ
   python3 -I gfrd_dump.py strings FILE         GSTR texts as TSV (offset in GSTR, text)
+  python3 -I gfrd_dump.py splice TARGET SOURCE TAG OUT
+                                               TARGET with its TAG entry taken from SOURCE
 """
 import struct
 import sys
@@ -27,6 +33,26 @@ def entries(d):
     offs = list(struct.unpack_from(f"<{n}I", d, 0x1C))
     ends = offs[1:] + [len(d)]
     return [(d[o:o + 4].decode("ascii", "replace"), o, e - o) for o, e in zip(offs, ends)]
+
+
+def splice(target, source, tag):
+    """Return TARGET with the entry TAG replaced by SOURCE's, offsets and total size updated."""
+    te, se = entries(target), entries(source)
+    tt, st = [e[0] for e in te], [e[0] for e in se]
+    if tt != st or tt.count(tag) != 1:
+        raise ValueError(f"both containers need the same entries and exactly one {tag}")
+    i = tt.index(tag)
+    blocks = [target[o:o + n] for _, o, n in te]
+    blocks[i] = source[se[i][1]:se[i][1] + se[i][2]]
+    out = bytearray(target[:te[0][1]])
+    offs = []
+    for b in blocks:
+        offs.append(len(out))
+        out += b
+    struct.pack_into(f"<{len(offs)}I", out, 0x1C, *offs)
+    delta = len(out) - len(target)
+    struct.pack_into("<I", out, 4, struct.unpack_from("<I", target, 4)[0] + delta)  # size field
+    return bytes(out)
 
 
 def gstr_texts(d):
@@ -54,6 +80,10 @@ def main():
         for off, t in texts:
             print(f"0x{off:05x}\t{t!r}")
         print(f"{len(texts)} records, {sum(1 for _, t in texts if t)} with text", file=sys.stderr)
+    elif len(a) == 5 and a[0] == "splice":
+        out = splice(open(a[1], "rb").read(), open(a[2], "rb").read(), a[3])
+        open(a[4], "wb").write(out)
+        print(f"{a[4]}: {len(out)} bytes")
     else:
         sys.exit(__doc__)
 

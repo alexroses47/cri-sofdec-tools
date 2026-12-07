@@ -165,7 +165,10 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
    deja la versión de destino.
 8. **Subtítulos:** busca primero si existen como datos de texto (`diff_versions.py` otra vez). Si los
    datos están pero no sale nada en pantalla, compara los ejecutables: puede que solo una versión haya
-   perdido el código que los dibuja (ver el ejemplo). Quémalos con `subtitles/` solo donde no los haya.
+   perdido el código que los dibuja (ver el ejemplo). Trae solo las entradas que contienen el texto:
+   otras entradas del mismo archivo pueden ser datos del motor que deben quedarse como en el destino.
+   Prueba más allá del primer diálogo del juego, no solo la cinemática. Quémalos con `subtitles/` solo
+   donde no los haya.
 9. **Reconstruye y verifica** la imagen (`wit copy` + `wit verify` en Wii) y prueba en la consola.
 
 ## Cómo se validaron
@@ -177,7 +180,7 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 | `sfd_mux.py --test` con los 146 vídeos de Wii | 138 idénticos bit a bit, 144 salvo un tic de reloj de 90 kHz en el DTS, audio idéntico en los 146 |
 | `compare_movies.py` frente a las decisiones del undub terminado | misma decisión en 133 de 146. Las 13 diferencias tienen una sola causa, explicada abajo. |
 | `swap_audio.py`, `subtitles/` y el build de ejemplo frente a los scripts originales | archivos de salida idénticos |
-| El undub terminado de Sakura Wars en una Wii real | arranca; funcionan las voces, las cinemáticas y los subtítulos oficiales en ellas |
+| El undub de Sakura Wars en una Wii real | arranca; funcionan las voces y las cinemáticas subtituladas. La primera build se colgaba en el primer diálogo (usaba el `firstread.bin` de PS2 entero). Corregido y probado en Dolphin; falta confirmarlo en la Wii. |
 
 ### Los 13 vídeos en que `compare_movies.py` y el undub no coinciden
 

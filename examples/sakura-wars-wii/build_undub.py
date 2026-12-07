@@ -18,9 +18,10 @@ What it changes (all under files/DISK1/)
              different picture count, or is a tutorial (mv26xx: the PS2 video shows a PS2 pad)
       wii    left alone: mv3380 (not on the PS2 disc) and mv3320 (on the PS2 disc MV3320.SFC is a
              copy of MV3220, so there is no Japanese audio for it)
-  firstread.bin            <- PS2 FIRSTREAD.BIN: its GSTR table holds the official English subtitles
-                              for the Japanese-voiced scenes; the Wii file has the same 437 slots
-                              with empty text.
+  firstread.bin            <- the Wii file with its GSTR entry taken from PS2 FIRSTREAD.BIN: GSTR
+                              holds the official English subtitles for the Japanese-voiced scenes;
+                              the Wii file has the same 437 slots with empty text. The rest stays
+                              Wii (the PS2 MGRT entry freezes the game at the first dialogue).
   sys/main.dol             <- patch_dol.py: the Wii game reads those subtitles but its draw method
                               is empty; the patch writes it back. Both are skipped with
                               --no-subtitles.
@@ -40,6 +41,7 @@ sys.path.insert(0, HERE)
 import sfc_decrypt  # noqa: E402
 import sfd_mux  # noqa: E402
 import swap_audio  # noqa: E402
+import gfrd_dump  # noqa: E402  (this folder)
 import patch_dol  # noqa: E402  (this folder)
 
 KEEP_WII = {
@@ -49,6 +51,9 @@ KEEP_WII = {
 # Known SHA-1 of firstread.bin: the subtitle port is only applied between these two versions.
 FIRSTREAD_WII = "71651dcdaf7ae3739d9d42ddb8f2d6c369cb919f"
 FIRSTREAD_PS2 = "cf12c7cf7faeffbe64dc992350276d5204145359"
+# Wii file with only GSTR from PS2. Copying the whole PS2 file also brings its MGRT entry, which makes
+# the game freeze at the first dialogue (no portrait); see gfrd_dump.py.
+FIRSTREAD_MIXED = "c4075b7ee44a970ab644057c650b82382444ba59"
 
 
 def sha1(p):
@@ -198,9 +203,13 @@ def main():
         if hw != FIRSTREAD_WII or hp != FIRSTREAD_PS2:
             sys.exit("firstread.bin: unexpected version (Wii or PS2 file is not the known one); "
                      "nothing changed there. Use --no-subtitles to skip it.")
-        h = tree.put(rel, lambda t: shutil.copyfile(need(ps2, "FIRSTREAD.BIN"), t))
-        rows.append((rel, "ps2", "official subtitles (GSTR)", h))
-        print("firstread.bin <- PS2 FIRSTREAD.BIN (subtitles)")
+        mixed = gfrd_dump.splice(open(tree.original(rel), "rb").read(),
+                                 open(need(ps2, "FIRSTREAD.BIN"), "rb").read(), "GSTR")
+        if hashlib.sha1(mixed).hexdigest() != FIRSTREAD_MIXED:
+            sys.exit("firstread.bin: the spliced file is not the tested one; nothing changed there")
+        h = tree.put(rel, lambda t: open(t, "wb").write(mixed))
+        rows.append((rel, "mixed", "Wii file + PS2 GSTR (official subtitles)", h))
+        print("firstread.bin <- Wii file with the PS2 GSTR entry (subtitles)")
 
         rel = os.path.join("sys", "main.dol")
         data = open(tree.original(rel), "rb").read()

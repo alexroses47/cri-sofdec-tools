@@ -162,7 +162,9 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
    version for `no-source` and `duplicate`.
 8. **Subtitles:** look for runtime text data first (`diff_versions.py` again). If the data is there
    but nothing shows on screen, compare the executables: the code to draw it may have been removed
-   from one version only (see the example). Burn them in with `subtitles/` only for what has none.
+   from one version only (see the example). Move only the entries that hold the text: other entries
+   of the same file can be engine data that must stay the target's. Test past the first in-game
+   dialogue, not just the cutscene. Burn them in with `subtitles/` only for what has none.
 9. **Rebuild and verify** the image (`wit copy` + `wit verify` on Wii), then test on hardware.
 
 ## How they were validated
@@ -174,7 +176,7 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 | `sfd_mux.py --test` on the 146 Wii movies | 138 bit-identical, 144 within one 90 kHz tick of DTS, audio identical in all 146 |
 | `compare_movies.py` vs the decisions of the finished undub | same decision for 133 / 146. All 13 differences have one cause, explained below. |
 | `swap_audio.py`, `subtitles/` and the example build vs the original scripts | identical output files |
-| The finished Sakura Wars undub on a real Wii | boots; voices, cutscenes and the official subtitles in the cutscenes work |
+| The Sakura Wars undub on a real Wii | boots; voices and subtitled cutscenes work. The first build froze at the first dialogue (it used the whole PS2 `firstread.bin`). Fixed and tested in Dolphin; Wii confirmation pending. |
 
 ### The 13 movies where `compare_movies.py` and the undub differ
 
