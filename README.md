@@ -176,6 +176,11 @@ OK mv1001.sfd: 22 subtitles, 3087 pictures, GOP 14/B2, cap 8600k, min PSNR outsi
 - [whisper.cpp](https://github.com/ggml-org/whisper.cpp): speech recognition for `subtitles/`.
 - Gopicolo: the original voice undub of *Sakura Wars: So Long, My Love* for Wii.
 
+## Support
+
+If these tools helped your project, you can support further work through
+[GitHub Sponsors](https://github.com/sponsors/alexroses47).
+
 ## License
 
 MIT, see `LICENSE`. `sfc_decrypt.py` is derived from PS2Tools and carries its MIT notice too.
